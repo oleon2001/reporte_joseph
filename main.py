@@ -193,17 +193,23 @@ def main():
     only = [c.strip().upper() for c in args.only.split(",") if c.strip()] or None
     apagadas = load_apagadas()
 
-    # 1) Extracción web
-    log.info("Extrayendo reportes web%s...", " (mock)" if args.mock else "")
-    web = web_extractor.extract_all(
-        args.days_back, out_dir, mock=args.mock, inspect=args.inspect,
-        apagadas=apagadas, only=only,
-    )
+    # 1 y 2) Extracción web + Validación en BD en paralelo
+    from concurrent.futures import ThreadPoolExecutor
+    import time
 
-    # 2) Validación en BD
-    log.info("Validando BD%s...", " (mock)" if args.mock else "")
-    sv_web = web["SV"].report_rows if web.get("SV") else []
-    db_results = db_validator.validate_all(args.days_back, mock=args.mock, sv_web_rows=sv_web)
+    t0 = time.monotonic()
+    log.info("Iniciando extracción web y validación en BD en paralelo%s...",
+             " (mock)" if args.mock else "")
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        db_future = pool.submit(
+            db_validator.validate_all, args.days_back, mock=args.mock, only=only
+        )
+        web = web_extractor.extract_all(
+            args.days_back, out_dir, mock=args.mock, inspect=args.inspect,
+            apagadas=apagadas, only=only,
+        )
+        db_results = db_future.result()
+    log.info("Extracción web y validación en BD completadas en %.1fs.", time.monotonic() - t0)
 
     attachments = []
     if args.merge:

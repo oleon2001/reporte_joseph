@@ -307,78 +307,103 @@ def _as400_anomalies(cfg, days_back):
 
 
 # ---------------------------------------------------------------------------
-# Validación por país
+# Validación por país (ejecución en paralelo)
 # ---------------------------------------------------------------------------
-def validate_ve(days_back):
+def _run_specs(specs):
+    """Ejecuta una lista de (name, country, fn) en paralelo preservando el orden."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    if not specs:
+        return []
+    with ThreadPoolExecutor(max_workers=len(specs)) as pool:
+        futures = [pool.submit(_run, name, country, fn) for name, country, fn in specs]
+        return [f.result() for f in futures]
+
+
+def _specs_ve(days_back):
     return [
-        _run("Reporte/Cabtra VE", "VE",
-             lambda: _central_stellar_query(config.CENTRAL_STELLAR_VE, "Cabtra VE.sql",
-                                            days_back, "Cabtra VE", country="VE")),
-        _run("Falta en VENTASSTORE/VAD20", "VE",
-             lambda: _central_stellar_query(
-                 config.CENTRAL_STELLAR_VE, "VentaStore-VAD20.sql",
-                 days_back, "VentaStore/VAD20", country="VE",
-                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
-             )),
+        ("Reporte/Cabtra VE", "VE",
+         lambda: _central_stellar_query(config.CENTRAL_STELLAR_VE, "Cabtra VE.sql",
+                                        days_back, "Cabtra VE", country="VE")),
+        ("Falta en VENTASSTORE/VAD20", "VE",
+         lambda: _central_stellar_query(
+             config.CENTRAL_STELLAR_VE, "VentaStore-VAD20.sql",
+             days_back, "VentaStore/VAD20", country="VE",
+             default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+         )),
     ]
+
+
+def _specs_sv(days_back):
+    return [
+        ("Reporte/Cabtra SV", "SV",
+         lambda: _central_stellar_query(config.CENTRAL_STELLAR_SV, "Cabtra SV.sql",
+                                        days_back, "Cabtra SV", country="SV")),
+        ("Falta en VENTASSTORE/VAD20", "SV",
+         lambda: _central_stellar_query(
+             config.CENTRAL_STELLAR_SV, "VentaStore-VAD20.sql",
+             days_back, "VentaStore/VAD20", country="SV",
+             default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+         )),
+        ("Pendientes por sellar (Stellar)", "SV",
+         lambda: _ma_pagos_stores(
+             config.COUNTRIES["SV"]["stellar_stores"], days_back,
+             "MA_PAGOS pendiente",
+             user=config.STELLAR_SV_STORE_USER,
+             password=config.STELLAR_SV_STORE_PASS,
+             sql_file="MA_PAGOS_pendientes_SV.sql",
+             params=[config.SV_PENDIENTES_FROM_DATE],
+         )),
+    ]
+
+
+def _specs_gt(days_back):
+    return [
+        ("Reporte/Cabtra GT", "GT",
+         lambda: _central_stellar_query(config.CENTRAL_STELLAR_GT, "Cabtra GT.sql",
+                                        days_back, "Cabtra GT", country="GT")),
+        ("Falta en VENTASSTORE/VAD20", "GT",
+         lambda: _central_stellar_query(
+             config.CENTRAL_STELLAR_GT, "VentaStore-VAD20.sql",
+             days_back, "VentaStore/VAD20", country="GT",
+             default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+         )),
+        ("Pendientes por imprimir (Stellar)", "GT",
+         lambda: _ma_pagos_stores(config.COUNTRIES["GT"]["stellar_stores"], days_back,
+                                  "MA_PAGOS pendiente")),
+        ("Anomalías AS400", "GT",
+         lambda: _as400_anomalies(config.AS400_VE_CENTRAL, days_back)),
+    ]
+
+
+def validate_ve(days_back):
+    return _run_specs(_specs_ve(days_back))
 
 
 def validate_sv(days_back, web_rows=None):
     """SV (Stellar SQL Server): Central Stellar SV + tiendas PRDT02SV/03SV/04SV."""
-    return [
-        _run("Reporte/Cabtra SV", "SV",
-             lambda: _central_stellar_query(config.CENTRAL_STELLAR_SV, "Cabtra SV.sql",
-                                            days_back, "Cabtra SV", country="SV")),
-        _run("Falta en VENTASSTORE/VAD20", "SV",
-             lambda: _central_stellar_query(
-                 config.CENTRAL_STELLAR_SV, "VentaStore-VAD20.sql",
-                 days_back, "VentaStore/VAD20", country="SV",
-                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
-             )),
-        _run("Pendientes por sellar (Stellar)", "SV",
-             lambda: _ma_pagos_stores(
-                 config.COUNTRIES["SV"]["stellar_stores"], days_back,
-                 "MA_PAGOS pendiente",
-                 user=config.STELLAR_SV_STORE_USER,
-                 password=config.STELLAR_SV_STORE_PASS,
-                 sql_file="MA_PAGOS_pendientes_SV.sql",
-                 params=[config.SV_PENDIENTES_FROM_DATE],
-             )),
-    ]
+    return _run_specs(_specs_sv(days_back))
 
 
 def validate_gt(days_back):
-    return [
-        _run("Reporte/Cabtra GT", "GT",
-             lambda: _central_stellar_query(config.CENTRAL_STELLAR_GT, "Cabtra GT.sql",
-                                            days_back, "Cabtra GT", country="GT")),
-        _run("Falta en VENTASSTORE/VAD20", "GT",
-             lambda: _central_stellar_query(
-                 config.CENTRAL_STELLAR_GT, "VentaStore-VAD20.sql",
-                 days_back, "VentaStore/VAD20", country="GT",
-                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
-             )),
-        _run("Pendientes por imprimir (Stellar)", "GT",
-             lambda: _ma_pagos_stores(config.COUNTRIES["GT"]["stellar_stores"], days_back,
-                                      "MA_PAGOS pendiente")),
-        _run("Anomalías AS400", "GT",
-             lambda: _as400_anomalies(config.AS400_VE_CENTRAL, days_back)),
-    ]
+    return _run_specs(_specs_gt(days_back))
 
 
-def validate_all(days_back, mock=False, sv_web_rows=None):
-    """Devuelve {pais: [SourceResult, ...]}.
-
-    sv_web_rows: TR detectadas en el Reporte Web de SV (tienda/caja/TR), que
-    alimentan la pestaña Salvador según la documentación.
-    """
+def validate_all(days_back, mock=False, sv_web_rows=None, only=None):
+    """Devuelve {pais: [SourceResult, ...]} ejecutando todas las fuentes en paralelo."""
     if mock:
         return _mock_results()
-    results = {
-        "VE": validate_ve(days_back),
-        "SV": validate_sv(days_back, sv_web_rows),
-        "GT": validate_gt(days_back),
-    }
+
+    builders = {"VE": _specs_ve, "SV": _specs_sv, "GT": _specs_gt}
+    countries = [c for c in ("VE", "SV", "GT") if not only or c in only]
+    all_specs = []
+    for c in countries:
+        all_specs.extend(builders[c](days_back))
+
+    flat_results = _run_specs(all_specs)
+    results = {c: [] for c in ("VE", "SV", "GT")}
+    for res in flat_results:
+        results[res.country].append(res)
     return results
 
 
