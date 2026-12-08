@@ -112,7 +112,12 @@ COUNTRIES = {
         "sheet": "Salvador",
         "report_server": "EPASV El Salvador",
         "monitor_path": "/sv",
-        "stellar_stores": {str(i): f"stellardb.t{i}.sv.epa.com" for i in range(1, 5)},
+        # Tiendas Stellar SV (SQL Server, puerto 1433): PRDT02SV, PRDT03SV, PRDT04SV
+        "stellar_stores": {
+            "2": _env("STELLAR_SV_T2_HOST", "10.18.17.100"),  # PRDT02SV
+            "3": _env("STELLAR_SV_T3_HOST", "10.18.25.100"),  # PRDT03SV
+            "4": _env("STELLAR_SV_T4_HOST", "10.18.33.100"),  # PRDT04SV
+        },
         "has_store_pagination": False,
     },
     "GT": {
@@ -158,10 +163,26 @@ JT400_JAR = _find_jt400()
 STELLAR_STORE_USER = _env("STELLAR_STORE_USER", "oZkbrCFK")
 STELLAR_STORE_PASS = _env("STELLAR_STORE_PASS", "+8Rd4G*FZ0")
 
+STELLAR_SV_STORE_USER = _env("STELLAR_SV_STORE_USER", "INT0000545")
+STELLAR_SV_STORE_PASS = _env("STELLAR_SV_STORE_PASS", "NMU0kxYP5Q4CQn")
+SV_PENDIENTES_FROM_DATE = _env("SV_PENDIENTES_FROM_DATE", "2026-11-01")
+
 CENTRAL_STELLAR_VE = {
     "host": _env("CENTRAL_STELLAR_VE_HOST", "10.57.113.191"),
+    "port": int(_env("CENTRAL_STELLAR_VE_PORT", "1433")),
     "user": _env("CENTRAL_STELLAR_VE_USER", "INT0000545"),
     "pass": _env("CENTRAL_STELLAR_VE_PASS", "2aJG6rSYOpTlX7ny"),
+}
+
+CENTRAL_STELLAR_SV = {
+    "host": _env(
+        "CENTRAL_STELLAR_SV_HOST",
+        "prod-stellarsv-rdssqlservera-dbinstancesqlserver01-8konrhha5cmf."
+        "cqhe4qymu2f2.us-east-1.rds.amazonaws.com",
+    ),
+    "port": int(_env("CENTRAL_STELLAR_SV_PORT", "1433")),
+    "user": _env("CENTRAL_STELLAR_SV_USER", "INT0000545"),
+    "pass": _env("CENTRAL_STELLAR_SV_PASS", "NMU0kxYP5Q4CQn"),
 }
 
 CENTRAL_STELLAR_GT = {
@@ -170,6 +191,7 @@ CENTRAL_STELLAR_GT = {
         "epagt-prod-stellar-rdssqlser-dbinstancesqlserver01-ym7id5i9opmc."
         "cknssci6uzuz.us-east-1.rds.amazonaws.com",
     ),
+    "port": int(_env("CENTRAL_STELLAR_GT_PORT", "1433")),
     "user": _env("CENTRAL_STELLAR_GT_USER", "INT0000545"),
     "pass": _env("CENTRAL_STELLAR_GT_PASS", "Vgwv2gRyDxIh617hzHyT"),
 }
@@ -219,14 +241,17 @@ OBSERVACIONES_GT = [
     "Existen artículos que tienen codigo o porcentaje de descuento pero no guardaron rebaja.",
 ]
 OBSERVACIONES_SV = [
-    "Venta con diferencias en montos.",
-    "Anulación no sube ya que su venta asociada no tiene campos asignados en caja.",
-    "Se desconoce el motivo ya que la caja no está encendida.",
-    "Devolución con diferencias en montos.",
-    "Venta no tiene campos asignados en caja.",
-    "Venta en estado I.",
-    "Devolución en estado I.",
-    "Anulación en estado I.",
+    "Falta de Donación por falta de Detalle Donación en el momento de su envío.",
+    "Artículos con descuentos repetidos en el detalle.",
+    "Falta en VENTASSTORE pero si se encuentra en VAD20.",
+    "Sin observaciones.",
+    "El campo CASHIER posee un valor no permitido.",
+    "El campo CUSTOMERID posee un valor no permitido.",
+    "Existen códigos artículos que no tienen los 7 dígitos que les corresponden.",
+    "Existen artículos que tienen codigo o porcentaje de descuento pero no guardaron rebaja.",
+    "Error Cálculo Detalle - Total Artículo Incorrecto.",
+    "Error Cálculo Cabecera Detalle - Rebaja Incorrecta.",
+    "Error Relación Venta/Nota de Crédito.",
 ]
 OBSERVACIONES_VE = [
     "Falta de Donación por falta de Detalle Donación en el momento de su envío.",

@@ -36,10 +36,10 @@ def test_logic():
     assert subject == f"Reporte de transacciones atrapadas EPA {today.strftime('%d-%m-%Y')}"
 
     metrics = {"VE": {"report": 0, "monitor": 0},
-               "SV": {"report": 2, "monitor": 0},
+               "SV": {"report": 2, "monitor": 0, "legacy_stellar": 1, "pendientes": 3},
                "GT": {"report": 0, "monitor": 2, "legacy_stellar": 0, "pendientes": 2}}
     body = main_body(today, metrics, {"VE": ["12"], "SV": [], "GT": []}, [])
-    assert "SV: 2 en el Reporte Web y 0 en el Monitor." in body
+    assert "SV: 2 en el Reporte Web, 0 en el Monitor, 1 diferencias entre Legacy y Stellar y 3 pendientes por sellar." in body
     assert "GT: 0 en el Reporte Web, 2 en el Monitor, 0 diferencias entre Legacy y Stellar y 2 pendientes por imprimir." in body
     assert "tiendas 12 están apagadas" in body
     assert "Saludos cordiales." in body
@@ -105,7 +105,6 @@ def test_connectivity():
     # AS400 / DB2
     for name, cfg, tables in [
         ("AS400 Central VE", config.AS400_VE_CENTRAL, [("ventas", "trcmov"), ("cr", "DEVOLUCIONVENTA")]),
-        ("AS400 Central SV", config.AS400_SV_CENTRAL, [("ventas", "trcmov")]),
     ]:
         try:
             conn = db_validator.connect_db2(cfg)
@@ -119,7 +118,7 @@ def test_connectivity():
             print(f"  [FAIL] {name}: {str(exc)[:70]}")
             hard_fail.append(name)
 
-    # SQL Server tienda Stellar
+    # SQL Server tienda Stellar (VE / GT)
     store_cfg = {"host": None, "user": config.STELLAR_STORE_USER, "pass": config.STELLAR_STORE_PASS}
     for name, host in [("Stellar VE t2", "stellardb.t2.ve.epa.com"),
                        ("Stellar GT t3", "stellardb.t3.gt.epa.com")]:
@@ -134,6 +133,32 @@ def test_connectivity():
         except Exception as exc:  # noqa: BLE001
             print(f"  [FAIL] {name}: {str(exc)[:70]}")
             hard_fail.append(name)
+
+    # SQL Server tiendas Stellar SV (PRDT02SV, PRDT03SV, PRDT04SV)
+    sv_store_cfg = {"host": None, "port": 1433,
+                    "user": config.STELLAR_SV_STORE_USER, "pass": config.STELLAR_SV_STORE_PASS}
+    for sid, host in config.COUNTRIES["SV"]["stellar_stores"].items():
+        sv_store_cfg["host"] = host
+        try:
+            conn = db_validator.connect_mssql(sv_store_cfg)
+            cur = conn.cursor()
+            cur.execute("SELECT TOP 0 * FROM VAD20.dbo.MA_PAGOS")
+            cur.fetchall()
+            conn.close()
+            print(f"  [OK] Stellar SV PRDT0{sid}SV ({host})")
+        except Exception as exc:  # noqa: BLE001
+            print(f"  [AVISO] Stellar SV PRDT0{sid}SV ({host}): {str(exc)[:70]}")
+
+    # Central Stellar SV (requiere VPN / credenciales en .env)
+    try:
+        conn = db_validator.connect_mssql(config.CENTRAL_STELLAR_SV, database="VENTASSTORE")
+        cur = conn.cursor()
+        cur.execute("SELECT TOP 0 * FROM VENTASSTORE.dbo.TICKET")
+        cur.fetchall()
+        conn.close()
+        print("  [OK] Central Stellar SV (VENTASSTORE.dbo.TICKET)")
+    except Exception as exc:  # noqa: BLE001
+        print(f"  [AVISO] Central Stellar SV: {str(exc)[:70]} (¿VPN o .env configurado?)")
 
     # Central Stellar GT (requiere VPN)
     try:

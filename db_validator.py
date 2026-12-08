@@ -105,15 +105,22 @@ _OBS_KEYS = {
     "Falta de Donación": "Falta de Donación por falta de Detalle Donación en el momento de su envío.",
     "Donacion": "Falta de Donación por falta de Detalle Donación en el momento de su envío.",
     "descuentos repetidos": "Artículos con descuentos repetidos en el detalle.",
+    "Descuentos duplicados": "Artículos con descuentos repetidos en el detalle.",
     "VAD20": "Falta en VENTASSTORE pero si se encuentra en VAD20.",
     "CASHIER": "El campo CASHIER posee un valor no permitido.",
     "CUSTOMERID": "El campo CUSTOMERID posee un valor no permitido.",
     "porcentaje de descuento pero no guardaron rebaja":
         "Error Descuento Detalle - Existen artículos que tienen código o porcentaje de descuento pero no guardaron rebaja.",
+    "codigo dcto pero sin rebaja":
+        "Existen artículos que tienen codigo o porcentaje de descuento pero no guardaron rebaja.",
     "Total Artículo Incorrecto": "Error Cálculo Detalle - Total Artículo Incorrecto.",
+    "TOTPRICE <>": "Error Cálculo Detalle - Total Artículo Incorrecto.",
     "Rebaja Incorrecta": "Error Cálculo Cabecera Detalle - Rebaja Incorrecta.",
+    "Desc. cabecera <>": "Error Cálculo Cabecera Detalle - Rebaja Incorrecta.",
     "Venta/Nota de Crédito": "Error Relación Venta/Nota de Crédito.",
+    "Documento_Relacion": "Error Relación Venta/Nota de Crédito.",
     "7 dígitos": "Existen códigos artículos que no tienen los 7 dígitos que les corresponden.",
+    "7 digitos": "Existen códigos artículos que no tienen los 7 dígitos que les corresponden.",
     "codigo o porcentaje": "Existen artículos que tienen codigo o porcentaje de descuento pero no guardaron rebaja.",
     "No paso validaciones del extractor": "Sin observaciones.",
     "No paso validaciones del procesador": "Sin observaciones.",
@@ -143,7 +150,7 @@ def normalize(row, origen, obs="", country=None):
         observar = map_observacion(raw_obs, country)
     else:
         observar = _clean_obs(raw_obs)
-    return {
+    data = {
         "Tienda": _pick(row, "Tienda", "STORE", "TDACMV", "c_Sucursal", "NUMTIENDA"),
         "POS/Caja": _pick(row, "Caja", "POS/Caja", "CAJCMV", "c_Caja", "CAJA", "NUMCAJA"),
         "TR EPA": _pick(row, "TR_EPA", "TR EPA", "TRSCMV", "c_Numero", "DOCUMENTUID"),
@@ -151,6 +158,19 @@ def normalize(row, origen, obs="", country=None):
         "Origen": origen,
         "Observaciones": observar,
     }
+    codcte = _pick(row, "CODCTE", "Cliente")
+    if codcte:
+        data["CODCTE"] = codcte
+    fecha = _pick(row, "Fecha", "f_Fecha")
+    if fecha != "":
+        data["Fecha"] = fecha
+    motivo = _pick(row, "Motivo Contingencia", "c_MotivoContingencia", "Motivo")
+    if motivo != "":
+        data["Motivo Contingencia"] = str(motivo)
+    cliente = _pick(row, "Cliente", "c_Cliente")
+    if cliente != "":
+        data["Cliente"] = _clean_obs(cliente)
+    return data
 
 
 # ---------------------------------------------------------------------------
@@ -159,8 +179,9 @@ def normalize(row, origen, obs="", country=None):
 def connect_mssql(cfg, database="master"):
     import pyodbc
 
+    port = cfg.get("port", 1433)
     cs = (
-        f"DRIVER={config.SQL_SERVER_DRIVER};SERVER={cfg['host']},1433;"
+        f"DRIVER={config.SQL_SERVER_DRIVER};SERVER={cfg['host']},{port};"
         f"DATABASE={database};UID={cfg['user']};PWD={cfg['pass']};"
         "TrustServerCertificate=yes;Connection Timeout=6;"
     )
@@ -198,34 +219,38 @@ def _run(name, country, fn):
     return result
 
 
-def _central_stellar_query(cfg, sql_file, days_back, origen, database="VENTASSTORE", country=None):
+def _central_stellar_query(cfg, sql_file, days_back, origen, database="VENTASSTORE",
+                           country=None, default_obs=""):
     sql = read_sql(sql_file)
     if not sql:
         raise RuntimeError(f"SQL no configurado: {sql_file}")
-    sql = _named_to_qmark(sql, [":Fi", ":Ff"])
+    sql = _named_to_qmark(sql, [":Fi", ":Ff", ":FechaInicial", ":FechaFinal"])
     from_date, to_date = date_range(days_back)
     conn = connect_mssql(cfg, database=database)
     try:
         rows = _fetch(conn, sql, [from_date, to_date])
     finally:
         conn.close()
-    return [normalize(r, origen, country=country) for r in rows]
+    return [normalize(r, origen, obs=default_obs, country=country) for r in rows]
 
 
-def _ma_pagos_stores(stores, days_back, origen):
-    """Pendientes por imprimir desde el Stellar de cada tienda (en paralelo)."""
+def _ma_pagos_stores(stores, days_back, origen, user=None, password=None,
+                     sql_file="MA_PAGOS_pendientes.sql", params=None):
+    """Pendientes por imprimir/sellar desde el Stellar de cada tienda (en paralelo)."""
     from concurrent.futures import ThreadPoolExecutor
 
-    sql = read_sql("MA_PAGOS_pendientes.sql")
+    sql = read_sql(sql_file)
     if not sql:
-        raise RuntimeError("SQL no configurado: MA_PAGOS_pendientes.sql")
+        raise RuntimeError(f"SQL no configurado: {sql_file}")
+
+    store_user = user or config.STELLAR_STORE_USER
+    store_pass = password or config.STELLAR_STORE_PASS
 
     def query_store(store_id, host):
-        store_cfg = {"host": host, "user": config.STELLAR_STORE_USER,
-                     "pass": config.STELLAR_STORE_PASS}
+        store_cfg = {"host": host, "port": 1433, "user": store_user, "pass": store_pass}
         conn = connect_mssql(store_cfg, database="master")
         try:
-            return store_id, _fetch(conn, sql)
+            return store_id, _fetch(conn, sql, params)
         finally:
             conn.close()
 
@@ -238,7 +263,7 @@ def _ma_pagos_stores(stores, days_back, origen):
                 sid, rows = future.result()
                 ok_stores += 1
                 for r in rows:
-                    row = normalize(r, f"{origen} tienda {sid}", country="GT")
+                    row = normalize(r, f"{origen} tienda {sid}")
                     if not row["Tienda"]:
                         row["Tienda"] = sid
                     collected.append(row)
@@ -290,41 +315,36 @@ def validate_ve(days_back):
              lambda: _central_stellar_query(config.CENTRAL_STELLAR_VE, "Cabtra VE.sql",
                                             days_back, "Cabtra VE", country="VE")),
         _run("Falta en VENTASSTORE/VAD20", "VE",
-             lambda: _central_stellar_query(config.CENTRAL_STELLAR_VE, "VentaStore-VAD20.sql",
-                                            days_back, "VentaStore/VAD20", country="VE")),
+             lambda: _central_stellar_query(
+                 config.CENTRAL_STELLAR_VE, "VentaStore-VAD20.sql",
+                 days_back, "VentaStore/VAD20", country="VE",
+                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+             )),
     ]
 
 
 def validate_sv(days_back, web_rows=None):
-    """SV: las TR se detectan en el Reporte Web y se les añade la condición.
-
-    La documentación indica que para SV se toma la TR vista en el Reporte Web
-    (tienda, caja, número de TR) y se agrega la condición que presenta. Las
-    condiciones válidas viven en config.OBSERVACIONES["SV"].
-    """
+    """SV (Stellar SQL Server): Central Stellar SV + tiendas PRDT02SV/03SV/04SV."""
     return [
-        _run("Reporte Web SV", "SV", lambda: _sv_from_web(web_rows)),
+        _run("Reporte/Cabtra SV", "SV",
+             lambda: _central_stellar_query(config.CENTRAL_STELLAR_SV, "Cabtra SV.sql",
+                                            days_back, "Cabtra SV", country="SV")),
+        _run("Falta en VENTASSTORE/VAD20", "SV",
+             lambda: _central_stellar_query(
+                 config.CENTRAL_STELLAR_SV, "VentaStore-VAD20.sql",
+                 days_back, "VentaStore/VAD20", country="SV",
+                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+             )),
+        _run("Pendientes por sellar (Stellar)", "SV",
+             lambda: _ma_pagos_stores(
+                 config.COUNTRIES["SV"]["stellar_stores"], days_back,
+                 "MA_PAGOS pendiente",
+                 user=config.STELLAR_SV_STORE_USER,
+                 password=config.STELLAR_SV_STORE_PASS,
+                 sql_file="MA_PAGOS_pendientes_SV.sql",
+                 params=[config.SV_PENDIENTES_FROM_DATE],
+             )),
     ]
-
-
-# Condiciones del desplegable SV que son "reales" (atrapadas); las demás son
-# motivos de que la caja no esté encendida o no tenga datos.
-_SV_OBS_DEFAULT = "Se desconoce el motivo ya que la caja no está encendida."
-
-
-def _sv_from_web(web_rows):
-    """Normaliza las TR detectadas en el Reporte Web de SV."""
-    filas = []
-    for row in web_rows or []:
-        filas.append({
-            "Tienda": row.get("Tienda", ""),
-            "POS/Caja": row.get("POS/Caja") or row.get("Caja", ""),
-            "TR EPA": row.get("TR EPA") or row.get("TR_EPA", ""),
-            "StellarDocID": "",
-            "Origen": "Reporte Web SV",
-            "Observaciones": row.get("Observaciones") or _SV_OBS_DEFAULT,
-        })
-    return filas
 
 
 def validate_gt(days_back):
@@ -333,8 +353,11 @@ def validate_gt(days_back):
              lambda: _central_stellar_query(config.CENTRAL_STELLAR_GT, "Cabtra GT.sql",
                                             days_back, "Cabtra GT", country="GT")),
         _run("Falta en VENTASSTORE/VAD20", "GT",
-             lambda: _central_stellar_query(config.CENTRAL_STELLAR_GT, "VentaStore-VAD20.sql",
-                                            days_back, "VentaStore/VAD20", country="GT")),
+             lambda: _central_stellar_query(
+                 config.CENTRAL_STELLAR_GT, "VentaStore-VAD20.sql",
+                 days_back, "VentaStore/VAD20", country="GT",
+                 default_obs="Falta en VENTASSTORE pero si se encuentra en VAD20.",
+             )),
         _run("Pendientes por imprimir (Stellar)", "GT",
              lambda: _ma_pagos_stores(config.COUNTRIES["GT"]["stellar_stores"], days_back,
                                       "MA_PAGOS pendiente")),
@@ -375,9 +398,14 @@ def _mock_results():
             src("Falta en VENTASSTORE/VAD20", "VE", []),
         ],
         "SV": [
-            src("Reporte Web SV", "SV", [
-                normalize({"Tienda": "3", "Caja": "21", "TR_EPA": "045812"}, "Reporte Web SV",
-                          obs="Se desconoce el motivo ya que la caja no está encendida."),
+            src("Reporte/Cabtra SV", "SV", []),
+            src("Falta en VENTASSTORE/VAD20", "SV", []),
+            src("Pendientes por sellar (Stellar)", "SV", [
+                normalize({"c_Sucursal": "2", "c_Caja": "21", "c_Numero": "045812",
+                           "StellarDocID": "02VEN045812",
+                           "f_Fecha": "2026-12-07 00:00:00.000",
+                           "c_MotivoContingencia": "Pendiente por sellar",
+                           "Cliente": "Cliente: 00000000-0"}, "MA_PAGOS pendiente"),
             ]),
         ],
         "GT": [

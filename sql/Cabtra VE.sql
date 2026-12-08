@@ -28,7 +28,7 @@ select x.STORE Tienda,
 ') 
         else ' ' end),
        (case 
-        when substring(x.SERIALFISCAL,1,1)!='Z' 
+        when substring(x.SERIALFISCAL,1,1)not in ('T','Z')
         then CONCAT_WS('','
 2. El campo SERIALFISCAL posee un valor no permitido : Tabla TICKET.SERIALFISCAL : ''',COALESCE(x.SERIALFISCAL,'''NULL'''),'''
 ') else ' ' end),
@@ -337,8 +337,7 @@ where PAG1.cs_Sync_SxS = 'LEGADO'
   from VENTASSTORE.dbo.TICKET t 
  where 
 CONVERT(date, t.DDATE) BETWEEN :Fi and :Ff
-  and t.odooid=0
- -- and t.stellardocid in ('10VEN41068765')
+and t.OdooID=0
   ) x
  left join 
 (select d.STORE, d.POS, d.SLSEQ , d.TICKET, 

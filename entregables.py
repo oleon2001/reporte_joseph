@@ -104,7 +104,9 @@ def build_deliverable(version, date_str, web, db_results, metrics, subject, body
         "",
         "MÉTRICAS",
         f"  VE: Reporte Web={metrics['VE']['report']}  Monitor={metrics['VE']['monitor']}",
-        f"  SV: Reporte Web={metrics['SV']['report']}  Monitor={metrics['SV']['monitor']}",
+        f"  SV: Reporte Web={metrics['SV']['report']}  Monitor={metrics['SV']['monitor']}"
+        f"  Legacy/Stellar={metrics['SV'].get('legacy_stellar', 0)}"
+        f"  Pendientes={metrics['SV'].get('pendientes', 0)}",
         f"  GT: Reporte Web={metrics['GT']['report']}  Monitor={metrics['GT']['monitor']}"
         f"  Legacy/Stellar={metrics['GT'].get('legacy_stellar', 0)}"
         f"  Pendientes={metrics['GT'].get('pendientes', 0)}",

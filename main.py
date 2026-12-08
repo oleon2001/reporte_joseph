@@ -87,11 +87,11 @@ def metrics_for(country, web, db_results):
     report_total = w.report_total if w else 0
     monitor_total = w.monitor_total if w else 0
     data = {"report": report_total, "monitor": monitor_total}
-    if country == "GT":
+    if country in ("GT", "SV"):
         data["legacy_stellar"] = (
-            _db_count(db_results, "GT", "Cabtra") + _db_count(db_results, "GT", "VAD20")
+            _db_count(db_results, country, "Cabtra") + _db_count(db_results, country, "VAD20")
         )
-        data["pendientes"] = _db_count(db_results, "GT", "Pendientes por imprimir")
+        data["pendientes"] = _db_count(db_results, country, "Pendientes")
     return data
 
 
@@ -107,16 +107,15 @@ def build_body(today, metrics, apagadas, errors):
         f"tiendas de Ferretería EPA hasta el día {fecha}, los reportes presentan:",
         "",
         f"VE: {ve['report']} en el Reporte Web y {ve['monitor']} en el Monitor.",
-        f"SV: {sv['report']} en el Reporte Web y {sv['monitor']} en el Monitor.",
+        f"SV: {sv['report']} en el Reporte Web, {sv['monitor']} en el Monitor, "
+        f"{sv.get('legacy_stellar', 0)} diferencias entre Legacy y Stellar y "
+        f"{sv.get('pendientes', 0)} pendientes por sellar.",
         f"GT: {gt['report']} en el Reporte Web, {gt['monitor']} en el Monitor, "
         f"{gt['legacy_stellar']} diferencias entre Legacy y Stellar y "
         f"{gt['pendientes']} pendientes por imprimir.",
         "",
         "Observaciones:",
         "• Detalles adjuntos en la hoja de cálculo.",
-        "• Algunas de las diferencias detectadas en SV por parte del Monitor es debido a que "
-        "aún no han encendido todas las cajas, por ende, si se detectó diferencias en el "
-        "Reporte Web, es probable que provenga de las mismas.",
     ]
     for country, meta in config.COUNTRIES.items():
         apagadas_pais = apagadas.get(country) or []

@@ -196,12 +196,8 @@ def _monitor_api(country, from_date, to_date, apagadas):
             flat += item if isinstance(item, list) else [item]
         return {str(x.get("store")): _to_int(x.get("count")) for x in flat if x.get("store")}
 
-    # Fuentes del Monitor. En SV la caja es CRPOS (db2); en VE/GT es Stellar.
-    if country == "SV":
-        pos_ep = "transaction-crpos-front-count"
-    else:
-        pos_ep = "transaction-stellar-front-count"
-    pos = counts(pos_ep)
+    # Fuentes del Monitor. En VE, SV y GT la caja es Stellar.
+    pos = counts("transaction-stellar-front-count")
     cr400 = counts("transaction-cr400-front-count")
     legacy = counts("transaction-AS400-central-count")
     ventas = counts("transaction-ventas-front-count")
@@ -215,8 +211,6 @@ def _monitor_api(country, from_date, to_date, apagadas):
             continue
         # Compara la caja (POS) contra las fuentes de destino.
         fuentes = [legacy.get(store, 0), ventas.get(store, 0)]
-        if country == "SV":
-            fuentes.append(cr400.get(store, 0))
         base = pos.get(store, 0)
         diff = max(abs(base - f) for f in fuentes)
         total += diff
